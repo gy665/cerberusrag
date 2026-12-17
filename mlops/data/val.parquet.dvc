@@ -1,0 +1,5 @@
+outs:
+- md5: 54497da5f7947580d83dc6653fcca643
+  size: 293607
+  hash: md5
+  path: val.parquet

@@ -1,0 +1,5 @@
+outs:
+- md5: 8b6c212c9da1a1d98492a7144f969e02
+  size: 481090
+  hash: md5
+  path: golden_test.parquet
