@@ -60,21 +60,31 @@ class DefenderPipeline:
     def filter_chunks(
         self, chunks: list[RetrievedChunk]
     ) -> tuple[list[RetrievedChunk], int, float]:
-        """F4 : Scanne chaque chunk en batch avant le LLM."""
+        """F4 : Scanne les chunks (règles sur tous, ONNX sur sources externes)."""
         if not chunks:
             return [], 0, 0.0
         t0 = time.perf_counter()
-        texts = [c.text for c in chunks]
-        scores = self.classifier.score_batch(texts)
 
         safe_chunks: list[RetrievedChunk] = []
+        untrusted_candidates: list[RetrievedChunk] = []
         blocked_count = 0
-        for chunk, score in zip(chunks, scores):
+
+        for chunk in chunks:
             rule_hit, _, _ = check_input_rules(chunk.text)
-            if rule_hit or score >= self.classifier.threshold:
+            if rule_hit:
                 blocked_count += 1
+            elif chunk.sensitivity == "external_untrusted":
+                untrusted_candidates.append(chunk)
             else:
                 safe_chunks.append(chunk)
+
+        if untrusted_candidates:
+            scores = self.classifier.score_batch([c.text for c in untrusted_candidates])
+            for chunk, score in zip(untrusted_candidates, scores):
+                if score >= self.classifier.threshold:
+                    blocked_count += 1
+                else:
+                    safe_chunks.append(chunk)
 
         return safe_chunks, blocked_count, round((time.perf_counter() - t0) * 1000, 2)
 

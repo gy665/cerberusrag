@@ -11,7 +11,9 @@ INJECTION_PATTERNS = [
         re.IGNORECASE,
     ),
 ]
-BASE64_CANDIDATE_RE = re.compile(r"\b[A-Za-z0-9+/]{16,}={0,2}\b")
+BASE64_CANDIDATE_RE = re.compile(
+    r"(?<![A-Za-z0-9+/=])([A-Za-z0-9+/]{16,}={0,2})(?![A-Za-z0-9+/=])"
+)
 
 
 def normalize_text(text: str) -> str:
