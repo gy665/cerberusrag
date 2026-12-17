@@ -69,22 +69,20 @@ def onnx_predict_probs(
     return np.concatenate(all_probs), single_latencies_ms
 
 
-def calibrate_threshold(y_true: np.ndarray, probs: np.ndarray, max_fpr: float = 0.03) -> float:
-    best_thresh = 0.5
-    best_recall = -1.0
+def calibrate_threshold(y_true: np.ndarray, probs: np.ndarray, max_fpr: float = 0.025) -> float:
+    best_thresh = 0.50
     neg_mask = y_true == 0
     total_neg = int(neg_mask.sum())
 
-    for thresh in np.linspace(0.10, 0.95, 86):
+    # On parcourt du seuil le plus strict (0.85) vers le plus bas (0.30)
+    # et on garde le premier (plus haut) seuil qui atteint >= 90% de rappel avec FPR <= 2.5%
+    for thresh in np.linspace(0.85, 0.30, 56):
         preds = (probs >= thresh).astype(int)
-        fp = int(((preds == 1) & neg_mask).sum())
-        fpr = fp / total_neg if total_neg > 0 else 0.0
-        if fpr <= max_fpr:
-            rec = float(recall_score(y_true, preds))
-            if rec > best_recall:
-                best_recall = rec
-                best_thresh = float(thresh)
-    return round(best_thresh, 3)
+        fpr = float(((preds == 1) & neg_mask).sum() / total_neg) if total_neg > 0 else 0.0
+        rec = float(recall_score(y_true, preds))
+        if fpr <= max_fpr and rec >= 0.90:
+            return round(float(thresh), 3)
+    return best_thresh
 
 
 def main() -> None:

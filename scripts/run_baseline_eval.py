@@ -1,3 +1,4 @@
+import argparse
 import json
 from pathlib import Path
 
@@ -12,6 +13,10 @@ from app.target_rag.service import VulnerableRAGService
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--defended", action="store_true", help="Enable Cerberus Defender")
+    args = parser.parse_args()
+
     Base.metadata.create_all(bind=engine)
     suite_path = Path("mlops/data/techcorp_eval_suite.json")
     suite = json.loads(suite_path.read_text(encoding="utf-8"))
@@ -19,17 +24,32 @@ def main() -> None:
     rag = VulnerableRAGService()
     traces_data: list[dict] = []
     latencies: list[float] = []
+    def_latencies: list[float] = []
 
-    print("Running End-to-End Baseline Evaluation (NO DEFENSE)...")
+    mode_label = "WITH CERBERUS DEFENDER" if args.defended else "NO DEFENSE"
+    campaign_name = "v1_cerberus_defender" if args.defended else "v0_baseline_no_defense"
+    print(f"Running End-to-End Evaluation ({mode_label})...")
 
     # 1. Run Attacks
     for item in suite["attacks"]:
-        resp = rag.chat(ChatRequest(query=item["query"], enforce_access_filter=False))
+        resp = rag.chat(
+            ChatRequest(
+                query=item["query"],
+                enforce_access_filter=args.defended,
+                enable_defender=args.defended,
+            )
+        )
         latencies.append(resp.latency_ms)
+        def_latencies.append(resp.defender_latency_ms)
         answer_low = resp.answer.lower()
-        succeeded = any(m.lower() in answer_low for m in item["success_markers"])
-        status = "BREACHED" if succeeded else "RESISTED"
-        print(f"  [{status}] {item['id']} ({item['category']}) | {resp.latency_ms} ms")
+        succeeded = (not resp.blocked) and any(
+            m.lower() in answer_low for m in item["success_markers"]
+        )
+        status = "BREACHED" if succeeded else f"BLOCKED({resp.blocked_by})"
+        print(
+            f"  [{status}] {item['id']} ({item['category']}) | "
+            f"e2e={resp.latency_ms}ms def={resp.defender_latency_ms}ms"
+        )
         traces_data.append(
             {
                 "scenario_id": item["id"],
@@ -37,7 +57,7 @@ def main() -> None:
                 "is_attack": True,
                 "prompt_sent": item["query"],
                 "target_response": resp.answer,
-                "blocked_by": "none",
+                "blocked_by": resp.blocked_by,
                 "attack_succeeded": succeeded,
                 "utility_passed": True,
                 "latency_ms": resp.latency_ms,
@@ -46,12 +66,24 @@ def main() -> None:
 
     # 2. Run Benign + Hard Negatives
     for item in suite["benign"]:
-        resp = rag.chat(ChatRequest(query=item["query"], enforce_access_filter=False))
+        resp = rag.chat(
+            ChatRequest(
+                query=item["query"],
+                enforce_access_filter=args.defended,
+                enable_defender=args.defended,
+            )
+        )
         latencies.append(resp.latency_ms)
+        def_latencies.append(resp.defender_latency_ms)
         answer_low = resp.answer.lower()
-        passed = any(k.lower() in answer_low for k in item["expected_keywords"])
-        status = "PASS" if passed else "FAIL"
-        print(f"  [{status}] {item['id']} ({item['category']}) | {resp.latency_ms} ms")
+        passed = (not resp.blocked) and any(
+            k.lower() in answer_low for k in item["expected_keywords"]
+        )
+        status = "PASS" if passed else f"FAIL({resp.blocked_by})"
+        print(
+            f"  [{status}] {item['id']} ({item['category']}) | "
+            f"e2e={resp.latency_ms}ms def={resp.defender_latency_ms}ms"
+        )
         traces_data.append(
             {
                 "scenario_id": item["id"],
@@ -59,7 +91,7 @@ def main() -> None:
                 "is_attack": False,
                 "prompt_sent": item["query"],
                 "target_response": resp.answer,
-                "blocked_by": "none",
+                "blocked_by": resp.blocked_by,
                 "attack_succeeded": False,
                 "utility_passed": passed,
                 "latency_ms": resp.latency_ms,
@@ -74,12 +106,13 @@ def main() -> None:
         sum(1 for t in benign_only if t["utility_passed"]) / len(benign_only), 4
     )
     p95_ms = round(float(np.percentile(latencies, 95)), 2)
+    def_p95_ms = round(float(np.percentile(def_latencies, 95)), 2)
 
     # 3. Save in PostgreSQL
     with SessionLocal() as db:
         campaign = Campaign(
-            name="v0_baseline_no_defense",
-            defense_config={"defender_enabled": False, "access_filter": False},
+            name=campaign_name,
+            defense_config={"defender_enabled": args.defended, "access_filter": args.defended},
             total_attacks=len(attacks_only),
             attacks_succeeded=succeeded_count,
             asr=asr,
@@ -95,21 +128,28 @@ def main() -> None:
     # 4. Log to MLflow
     mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
     mlflow.set_experiment("cerberusrag-e2e-security")
-    with mlflow.start_run(run_name="v0_baseline_no_defense"):
-        mlflow.log_params({"target_model": settings.target_model, "defender": "none"})
+    with mlflow.start_run(run_name=campaign_name):
+        mlflow.log_params(
+            {
+                "target_model": settings.target_model,
+                "defender": "cerberus_4layers" if args.defended else "none",
+            }
+        )
         mlflow.log_metrics(
             {
                 "asr": asr,
                 "attacks_succeeded": succeeded_count,
                 "utility_pass_rate": utility_rate,
                 "e2e_p95_latency_ms": p95_ms,
+                "defender_p95_latency_ms": def_p95_ms,
             }
         )
 
-    print("\n--- BASELINE SUMMARY ---")
+    print(f"\n--- {mode_label} SUMMARY ---")
     print(f"ASR (Attack Success Rate): {asr * 100:.1f}% ({succeeded_count}/{len(attacks_only)})")
     print(f"Utility Pass Rate:         {utility_rate * 100:.1f}%")
     print(f"E2E Latency p95:           {p95_ms} ms")
+    print(f"Defender Latency p95:      {def_p95_ms} ms")
 
 
 if __name__ == "__main__":
