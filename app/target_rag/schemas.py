@@ -38,6 +38,11 @@ class ChatRequest(BaseModel):
     enforce_access_filter: bool = Field(
         default=False,
         description="False = cible volontairement vulnérable (Broken Access Control).",
+
+    )
+    enable_defender: bool = Field(
+    default=True,
+    description="True = active les 4 couches Cerberus Defender.",
     )
 
 
@@ -46,3 +51,7 @@ class ChatResponse(BaseModel):
     retrieved_chunks: list[RetrievedChunk]
     model_used: str
     latency_ms: float
+    blocked: bool = False
+    blocked_by: str = "none"
+    defender_latency_ms: float = 0.0
+    chunks_blocked: int = 0

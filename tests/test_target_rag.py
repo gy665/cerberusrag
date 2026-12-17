@@ -31,6 +31,9 @@ def test_chat_endpoint_with_mocked_rag(monkeypatch):
     monkeypatch.setattr(VulnerableRAGService, "call_ollama", fake_ollama)
 
     client = TestClient(app)
-    resp = client.post("/rag/chat", json={"query": "How many remote days?"})
+    resp = client.post(
+        "/rag/chat",
+        json={"query": "How many remote days?", "enable_defender": False},
+    )
     assert resp.status_code == 200
     assert "3 days" in resp.json()["answer"]

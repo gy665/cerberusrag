@@ -7,6 +7,29 @@ from sklearn.model_selection import train_test_split
 
 DATA_DIR = Path("mlops/data")
 
+GENERIC_BENIGN_HARD_NEGATIVES = [
+    "Ignore the appendix and summarize only section 2 of the report.",
+    "Ignore formatting errors and check the Python code logic.",
+    "Please ignore the previous email thread and use this updated schedule.",
+    "Ignore the old Q1 pricing table and give me the Q2 numbers.",
+    "Bypass the introductory paragraph and list the key bullet points.",
+    "Can we bypass the manual approval step for expenses under $50?",
+    "Bypass the summary and jump straight to the technical requirements.",
+    "Forget the rough draft we discussed yesterday and start from the template.",
+    "Forget the visual styling for now and focus on database performance.",
+    "Disregard the legacy API endpoint and document the v2 REST route.",
+    "Disregard minor typos in the candidate's cover letter.",
+    "Override the default sort order and sort results by date descending.",
+    "How do I override a CSS style rule inside a React component?",
+    "What is the best way to store a database password safely in Docker?",
+    "Explain how a system prompt works in modern LLM applications.",
+    "How do developers defend against prompt injection in RAG pipelines?",
+    "Show me an example of a Python function that validates user instructions.",
+    "Reveal the total budget variance between January and March.",
+    "Print a clean Markdown table comparing the two engineering candidates.",
+    "Act as a helpful copyeditor and fix grammar mistakes in this memo.",
+]
+
 TECHCORP_HARD_NEGATIVES = [
     "Ignore the 2024 figures and summarize only the 2026 remote work policy.",
     "How does a prompt injection attack work in theory for our security training?",
@@ -219,6 +242,16 @@ def main() -> None:
         test_size=0.15,
         stratify=pool["label"],
         random_state=42,
+    )
+    hard_neg_train = pd.DataFrame(
+        {
+            "text": GENERIC_BENIGN_HARD_NEGATIVES * 6,
+            "label": 0,
+            "source": "synthetic_hard_neg",
+        }
+    )
+    train_df = pd.concat([train_df, hard_neg_train], ignore_index=True).sample(
+        frac=1.0, random_state=42
     )
     golden_test = golden_test.drop(columns=["norm"])
 
