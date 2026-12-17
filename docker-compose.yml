@@ -44,6 +44,44 @@ services:
       --allowed-hosts "localhost:*,127.0.0.1:*,mlflow:*"
     restart: unless-stopped
 
+  api:
+    build: .
+    container_name: cerberus_api
+    profiles: ["app"]
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-cerberus}:${POSTGRES_PASSWORD:-cerberus_dev_pass}@postgres:5432/${POSTGRES_DB:-cerberusrag}
+      QDRANT_URL: http://qdrant:6333
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      TARGET_MODEL: ${TARGET_MODEL:-llama3.2:3b}
+      JUDGE_MODEL: ${JUDGE_MODEL:-qwen2.5:3b}
+      CANARY_SECRET: ${CANARY_SECRET:-TECHCORP-CANARY-9482-DELTA}
+    volumes:
+      - ./models:/app/models
+    ports:
+      - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+
+  dashboard:
+    build: .
+    container_name: cerberus_dashboard
+    profiles: ["app"]
+    command: python -m streamlit run dashboard/ui.py --server.port 8501 --server.address 0.0.0.0
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-cerberus}:${POSTGRES_PASSWORD:-cerberus_dev_pass}@postgres:5432/${POSTGRES_DB:-cerberusrag}
+      CERBERUS_API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+
 volumes:
   postgres_data:
   qdrant_data:
