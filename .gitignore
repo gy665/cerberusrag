@@ -1,0 +1,18 @@
+# Environnements & secrets
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Données locales & artefacts lourds (gérés par DVC / Docker)
+mlruns/
+mlartifacts/
+*.db
+*.onnx
+models/
+.dvc/cache/
+.dvc/tmp/
+.vscode/
